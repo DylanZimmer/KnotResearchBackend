@@ -42,6 +42,7 @@ public class ExperimentsService {
     static final String EXPERIMENT_GOAL_NOT_REACHED = "Goal Not Reached";
     static final String EXPERIMENT_BRANCH_LIMIT = "Stopped: Branch Limit Reached";
     static final String EXPERIMENT_ITERATION_LIMIT = "Stopped: 1000 Iterations Without Reaching Goal";
+    static final String EXPERIMENT_DEPTH_LIMIT = "Stopped: Depth Limit Reached";
 
     private static final Set<MoveType> REMOVALS = EnumSet.of(MoveType.remTwist, MoveType.remPoke, MoveType.remPokesAndTwists);
 
@@ -343,15 +344,27 @@ public class ExperimentsService {
     //   branch = true: breadth-first tree. Each state gets one child substate per location the next
     //     move fits. Each knot stops after the first level where any branch hits the goal, so every
     //     returned state uses the minimum number of moves.
+    // maxDepth (optional): the most moves any branch may use. A knot that hasn't hit the goal after
+    // maxDepth moves stops there, e.g. to give up once the answer would be larger than you care about.
+    // With branching this is exhaustive: the goal can't be reached in maxDepth moves or fewer.
     // Returns the states that reached the goal.
     @Transactional
     public List<ExperimentStates> runExperimentWithGoal(Long experimentId, List<MoveRequest<?, ?>> moveRequests, InvariantsDto goal, Boolean branch) {
+        return runExperimentWithGoal(experimentId, moveRequests, goal, branch, null);
+    }
+
+    @Transactional
+    public List<ExperimentStates> runExperimentWithGoal(Long experimentId, List<MoveRequest<?, ?>> moveRequests, InvariantsDto goal,
+                                                        Boolean branch, Integer maxDepth) {
         if (moveRequests == null || moveRequests.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide at least one move request");
         }
         moveRequests.forEach(this::validateRequest);
         if (goal == null || goal.values().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose at least one goal invariant");
+        }
+        if (maxDepth != null && maxDepth < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "maxDepth must be at least 1 (or left out for no limit)");
         }
         Experiments experiment = experimentsRepo.findById(experimentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Experiment not found"));
@@ -363,21 +376,22 @@ public class ExperimentsService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Experiment state not found");
         }
 
-        boolean doBranch = Boolean.TRUE.equals(branch);
-        List<Step> steps = expandSteps(moveRequests, doBranch);
+        List<Step> steps = expandSteps(moveRequests, branch);
 
         List<ExperimentStates> goalStates = new ArrayList<>();
         int knotsReached = 0;
         boolean branchLimitHit = false;
         boolean iterationLimitHit = false;
+        boolean depthLimitHit = false;
         for (Long ogKnotId : ogKnotIds) {
-            SearchOutcome outcome = searchKnot(experimentId, ogKnotId, steps, goal, doBranch);
+            SearchOutcome outcome = searchKnot(experimentId, ogKnotId, steps, goal, branch, maxDepth);
             goalStates.addAll(outcome.goalStates());
             if (outcome.stop() == StopReason.GOAL_REACHED) {
                 knotsReached++;
             }
             branchLimitHit |= outcome.stop() == StopReason.BRANCH_LIMIT;
             iterationLimitHit |= outcome.stop() == StopReason.ITERATION_LIMIT;
+            depthLimitHit |= outcome.stop() == StopReason.DEPTH_LIMIT;
         }
 
         if (knotsReached == ogKnotIds.size()) {
@@ -386,6 +400,8 @@ public class ExperimentsService {
             experiment.setExperimentStatus(EXPERIMENT_GOAL_PARTIALLY_REACHED);
         } else if (branchLimitHit) {
             experiment.setExperimentStatus(EXPERIMENT_BRANCH_LIMIT);
+        } else if (depthLimitHit) {
+            experiment.setExperimentStatus(EXPERIMENT_DEPTH_LIMIT);
         } else if (iterationLimitHit) {
             experiment.setExperimentStatus(EXPERIMENT_ITERATION_LIMIT);
         } else {
@@ -395,11 +411,12 @@ public class ExperimentsService {
         return goalStates;
     }
 
-    enum StopReason { GOAL_REACHED, ITERATION_LIMIT, BRANCH_LIMIT, NO_MOVES }
+    enum StopReason { GOAL_REACHED, ITERATION_LIMIT, BRANCH_LIMIT, DEPTH_LIMIT, NO_MOVES }
 
     private record SearchOutcome(List<ExperimentStates> goalStates, StopReason stop, int iterations) {}
 
-    private SearchOutcome searchKnot(Long experimentId, Long ogKnotId, List<Step> steps, InvariantsDto goal, boolean doBranch) {
+    private SearchOutcome searchKnot(Long experimentId, Long ogKnotId, List<Step> steps, InvariantsDto goal, boolean doBranch,
+                                     Integer maxDepth) {
         ExperimentStates root = requireState(experimentId, ogKnotId, 0L, 0L);
         if (goalMet(goal, root.getInvariants())) {
             root.setExperimentStatus(STATUS_GOAL_REACHED);
@@ -459,6 +476,9 @@ public class ExperimentsService {
                 }
                 if (frontier.isEmpty()) {
                     return new SearchOutcome(goalStates, StopReason.NO_MOVES, iterations);
+                }
+                if (maxDepth != null && stateNum >= maxDepth) {
+                    return new SearchOutcome(goalStates, StopReason.DEPTH_LIMIT, iterations);
                 }
             }
             // Without branching, a full pass where no move fit anywhere leaves the diagram as it was,

@@ -30,19 +30,43 @@ services:
   ai-service:
     build:
       context: ../AI_Service
-    # HF_TOKEN / HF_MODEL come from AI_Service/.env at run time, so the token is never in the image.
+    # The model settings and API key (MODEL_*) come from AI_Service/.env at run time, so the key is never in the image.
     env_file:
       - path: ../AI_Service/.env
         required: false
     environment:
       # The backend container by default; dev.ps1 points it at the backend running on this machine.
       BACKEND_URL: ${AI_BACKEND_URL:-http://backend:8080}
+      RESEARCH_DB: /data/research.sqlite
     ports:
       # 8000 inside the container; 8001 on this machine, since SageMath already has 8000.
       - "${AI_SERVICE_PORT:-8001}:8000"
+    volumes:
+      - research-data:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 10s
+    # Shares the research database with research-worker (POST /research/questions etc.).
+
+  # The autonomous research loop (../AI_Service/research). Runs every question posted to
+  # ai-service's /research/questions until each line of inquiry is closed. It starts and runs
+  # experiments on the backend. Stop it any time; it continues where it left off.
+  research-worker:
+    build:
+      context: ../AI_Service
+    command: ["python", "-m", "research.worker"]
+    env_file:
+      - path: ../AI_Service/.env
+        required: false
+    environment:
+      BACKEND_URL: ${AI_BACKEND_URL:-http://backend:8080}
+      RESEARCH_DB: /data/research.sqlite
+    volumes:
+      - research-data:/data
+    restart: unless-stopped
+
+volumes:
+  research-data:

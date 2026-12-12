@@ -112,6 +112,45 @@ class ExperimentBranchingTest {
     }
 
     @Test
+    void branchStopsAtMaxDepthWhenTheGoalIsNotReached() {
+        // Without a limit this would grow to the 5000-state branch limit; maxDepth 2 stops after level 2.
+        var result = service.runExperimentWithGoal(1L,
+                List.of(new AddTwistRequest(null, Sign.pos, 2L)), writhe(99L), true, 2);
+
+        assertThat(result).isEmpty();
+        assertThat(savedStates()).hasSize(2 + 8).allMatch(s -> s.getId().getStateNum() <= 2L);
+        assertThat(experiment.getExperimentStatus()).isEqualTo(ExperimentsService.EXPERIMENT_DEPTH_LIMIT);
+    }
+
+    @Test
+    void goalWithinMaxDepthIsStillReached() {
+        // writhe 3 needs two twists; a limit of 2 allows exactly that.
+        var result = service.runExperimentWithGoal(1L,
+                List.of(new AddTwistRequest(null, Sign.pos, null)), writhe(3L), true, 2);
+
+        assertThat(result).hasSize(8).allMatch(s -> s.getId().getStateNum() == 2L);
+        assertThat(experiment.getExperimentStatus()).isEqualTo(ExperimentsService.EXPERIMENT_GOAL_REACHED);
+    }
+
+    @Test
+    void maxDepthAlsoLimitsALinearRun() {
+        // One twist per pass would reach writhe 10 after 9 moves; the limit stops it after 3.
+        var result = service.runExperimentWithGoal(1L,
+                List.of(new AddTwistRequest(null, Sign.pos, null)), writhe(10L), false, 3);
+
+        assertThat(result).isEmpty();
+        assertThat(savedStates()).hasSize(3);
+        assertThat(experiment.getExperimentStatus()).isEqualTo(ExperimentsService.EXPERIMENT_DEPTH_LIMIT);
+    }
+
+    @Test
+    void maxDepthBelowOneIsRejected() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.runExperimentWithGoal(1L,
+                        List.of(new AddTwistRequest(null, Sign.pos, null)), writhe(3L), true, 0))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
     void noBranchRepeatsTheMoveListUntilTheGoalIsHit() {
         // One twist per pass: writhe 1 -> 2 -> 3 -> 4 takes three passes through the list.
         var result = service.runExperimentWithGoal(1L,

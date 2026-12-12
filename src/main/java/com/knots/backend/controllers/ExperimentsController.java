@@ -35,7 +35,7 @@ public class ExperimentsController {
     // Returns the states that reached the goal (all of them sit at the smallest depth found).
     @PostMapping("/run_experiment_with_goal")
     public List<ExperimentStates> runExperimentWithGoal(@RequestParam Long experimentId, @RequestBody GoalExperimentRequest req) {
-        return experimentsService.runExperimentWithGoal(experimentId, req.moveRequests(), req.goal(), req.branch());
+        return experimentsService.runExperimentWithGoal(experimentId, req.moveRequests(), req.goal(), req.branch(), req.maxDepth());
     }
 
     @GetMapping("/experiment_states")

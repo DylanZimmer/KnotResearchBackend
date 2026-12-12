@@ -762,4 +762,66 @@ public class FullNotationMovesService {
                 .collect(Collectors.toCollection(ArrayList::new));
     }
 
+    // Connected sum of two knots, cut and joined at strand1 (of fnList1) and strand2 (of fnList2).
+    // Knot 2's crossings and strands are shifted past knot 1's highest ids so nothing collides.
+    // Then strand1, which leaves crossing a1, now runs into the crossing b2 that strand2 used to run
+    // into; and strand2 (shifted), which leaves crossing a2, now runs into the crossing b1 that strand1
+    // used to run into. Every row keeps knot 1's knotId. Neither input list is modified.
+    public List<FullNotation> connectSum(List<FullNotation> fnList1, Long strand1, List<FullNotation> fnList2, Long strand2) {
+        if (fnList1.isEmpty() || fnList2.isEmpty()) {
+            throw new IllegalArgumentException("Connected sum needs two non-empty diagrams");
+        }
+        long highestCid = fnList1.stream().mapToLong(FullNotation::getCrossingId).max().orElseThrow();
+        long highestStrand = fnList1.stream().mapToLong(FullNotation::getStrandAfter).max().orElseThrow();
+        long lowestCid2 = fnList2.stream().mapToLong(FullNotation::getCrossingId).min().orElseThrow();
+        long lowestStrand2 = fnList2.stream().mapToLong(FullNotation::getStrandAfter).min().orElseThrow();
+        // Knot 2's ids start right after knot 1's (e.g. cids 1..3 + 1..3 -> 4..6, strands 0..5 + 0..5 -> 6..11).
+        long cidOffset = highestCid - lowestCid2 + 1;
+        long strandOffset = highestStrand - lowestStrand2 + 1;
+        long knotId = fnList1.get(0).getKnotId();
+
+        List<FullNotation> shifted2 = new ArrayList<>();
+        for (FullNotation fn : fnList2) {
+            shifted2.add(new FullNotation(knotId, fn.getCrossingId() + cidOffset, fn.getPlacement(),
+                    fn.getCidBefore() + cidOffset, fn.getCidAfter() + cidOffset,
+                    fn.getStrandBefore() + strandOffset, fn.getStrandAfter() + strandOffset, fn.getSign()));
+        }
+        long s2 = strand2 + strandOffset;
+
+        // a = crossing the strand comes out of, b = crossing the strand goes into.
+        long a1 = strandSource(fnList1, strand1).getCrossingId();
+        long b1 = strandTarget(fnList1, strand1).getCrossingId();
+        long a2 = strandSource(shifted2, s2).getCrossingId();
+        long b2 = strandTarget(shifted2, s2).getCrossingId();
+
+        List<FullNotation> result = new ArrayList<>();
+        for (FullNotation original : fnList1) {
+            FullNotation row = copy(original);
+            if (original.getStrandAfter().equals(strand1)) {
+                // strand1 leaves a1 and now heads into knot 2 at b2.
+                row.setCidAfter(b2);
+            }
+            if (original.getStrandBefore().equals(strand1)) {
+                // b1 is now reached by knot 2's strand, coming from a2.
+                row.setStrandBefore(s2);
+                row.setCidBefore(a2);
+            }
+            result.add(row);
+        }
+        for (FullNotation row : shifted2) {
+            boolean leavesOnS2 = row.getStrandAfter().equals(s2);
+            boolean entersOnS2 = row.getStrandBefore().equals(s2);
+            if (leavesOnS2) {
+                // strand2 leaves a2 and now heads back into knot 1 at b1.
+                row.setCidAfter(b1);
+            }
+            if (entersOnS2) {
+                // b2 is now reached by strand1, coming from a1.
+                row.setStrandBefore(strand1);
+                row.setCidBefore(a1);
+            }
+            result.add(row);
+        }
+        return result;
+    }
 }

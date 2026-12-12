@@ -7,7 +7,7 @@ Push-Location $repositoryRoot
 try {
     # Spring Boot runs on this machine, not in Docker, so the AI container reaches it through the host.
     $env:AI_BACKEND_URL = "http://host.docker.internal:8080"
-    docker compose up --build --detach sage-math ai-service
+    docker compose up --build --detach sage-math ai-service research-worker
 
     Write-Host "Waiting for SageMath at $healthUrl ..."
     $healthy = $false
@@ -35,7 +35,7 @@ try {
     }
 }
 finally {
-    Write-Host "Stopping the SageMath and AI services..."
-    docker compose stop sage-math ai-service
+    Write-Host "Stopping the SageMath, AI and research services..."
+    docker compose stop sage-math ai-service research-worker
     Pop-Location
 }

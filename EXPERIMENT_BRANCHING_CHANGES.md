@@ -50,6 +50,7 @@ while (!hitGoal && iterations < 1000) {     // MAX_GOAL_ITERATIONS
   - The search stops after the first level where any substate hits the goal. That whole level is finished first, so every way of reaching the goal in the minimum number of moves is recorded.
 - **Limits:**
   - 1000 passes through the list (`MAX_GOAL_ITERATIONS`)
+  - optional `maxDepth` in the request body: the most moves any branch may use. A knot that hasn't hit the goal after that many moves stops, and the experiment status is `"Stopped: Depth Limit Reached"` (unless a knot reached the goal or hit the branch limit). With branching this is exhaustive: no sequence of at most `maxDepth` of these moves reaches the goal. Leave it out (or `null`) for no limit; values below 1 are rejected (400).
   - with branching, also 5000 states in one level per knot (`MAX_STATES_PER_LEVEL`). Branching grows exponentially and each state costs a SageMath call. The next level is built in memory and checked against this limit before any Sage calls are made.
 - **Return value:** the list of states that reached the goal. Their `experimentStatus` is `"Goal Reached"`.
 - **Experiment status** is set to one of:
@@ -83,6 +84,27 @@ POST /api/exp/run_experiment_with_goal?experimentId=12
 }
 ```
 It returns the goal states. The full tree is still available from `GET /api/exp/experiment_states`.
+
+---
+
+## Round 11 changes (2026-11-16): the AI service uses a free model (Groq)
+
+- **Why:** Hugging Face's Inference Providers need paid credits ("402 Payment Required").
+- **`AI_Service/model.py`** now calls any OpenAI-compatible chat API with `httpx`; `huggingface_hub` is no longer needed.
+  - The default is Groq (`https://api.groq.com/openai/v1`, `llama-3.3-70b-versatile`), which has a free API key with no card.
+  - Gemini, OpenRouter's free models, a local Ollama model, or Hugging Face again are each just a change to `.env`.
+- **Behavior:**
+  - Asks for JSON-only output, and drops that request automatically if a model doesn't support it.
+  - When the free tier's rate limit is hit, waits once (up to 60 s) if Groq says how long.
+  - Reports a cut-off answer clearly.
+- **`.env`** has new `MODEL_BASE_URL` / `MODEL_NAME` / `MODEL_API_KEY` lines. The old Hugging Face lines are kept, commented out.
+- **Tests:** 5 new ones for the client (request shape, JSON-mode fallback, rate-limit wait, errors, a local model with no key). 12 pass.
+- **Model: `openai/gpt-oss-120b`.** Groq has retired `llama-3.3-70b-versatile` (404). Of the chat models your key can use (`openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `allam-2-7b`), this is the strongest.
+- **Checked with a real question** ("smallest number of crossing changes to unknot 3_1, 4_1, 5_2, 6_1, and is there a pattern?"):
+  - The answer came back in 8 seconds and was valid on the first try.
+  - It proposed a branching `switchPlacement` search with goal Alexander "1" / determinant 1, and resolved the four knots to ids 1, 2, 4 and 5.
+  - Its limitations were right: invariants don't certify the unknot (it cited 11n_34), and the stored diagram only gives an upper bound.
+  - One slip in its next steps: it called 8_2 a twist knot (the next ones are 7_2 and 8_1).
 
 ---
 
