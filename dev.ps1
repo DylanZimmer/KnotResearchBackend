@@ -5,8 +5,7 @@ $healthUrl = "http://localhost:8000/health"
 
 Push-Location $repositoryRoot
 try {
-    # Spring Boot runs on this machine, not in Docker, so the AI container reaches it through the host.
-    $env:AI_BACKEND_URL = "http://host.docker.internal:8080"
+    # The AI containers' BACKEND_URL and every other local/production URL come from ..\.env (KnotResearchFull\.env).
     docker compose up --build --detach sage-math ai-service research-worker
 
     Write-Host "Waiting for SageMath at $healthUrl ..."

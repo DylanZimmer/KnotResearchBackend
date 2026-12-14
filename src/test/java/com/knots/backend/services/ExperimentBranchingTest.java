@@ -1,6 +1,5 @@
 package com.knots.backend.services;
 
-import com.knots.backend.models.converters.InvariantsConverter;
 import com.knots.backend.models.dtos.*;
 import com.knots.backend.models.dtos.experiments.*;
 import com.knots.backend.models.entities.*;
@@ -237,12 +236,17 @@ class ExperimentBranchingTest {
     }
 
     @Test
-    void invariantsSurviveTheDatabaseConverter() {
-        var converter = new InvariantsConverter();
+    void invariantsAreStoredInTheirOwnColumns() {
         var original = new InvariantsDto("t^2 - t + 1", 3L, 3L);
-        var json = converter.convertToDatabaseColumn(original);
-        // JSON reads small numbers back as Integer; the DTO coerces them back to Long.
-        assertThat(converter.convertToEntityAttribute(json)).isEqualTo(original);
-        assertThat(converter.convertToEntityAttribute(null)).isNull();
+        var state = new ExperimentStates(new ExperimentStatesKey(1L, 1L, 0L, 0L), MoveType.startExperiment, "Starting", original);
+        assertThat(state.getAlexanderPolynomial()).isEqualTo("t^2 - t + 1");
+        assertThat(state.getDeterminant()).isEqualTo(3L);
+        assertThat(state.getWrithe()).isEqualTo(3L);
+        assertThat(state.getInvariants()).isEqualTo(original);
+        // Only the invariants that were set come back.
+        state.setInvariants(writhe(5L));
+        assertThat(state.getInvariants()).isEqualTo(writhe(5L));
+        state.setInvariants(null);
+        assertThat(state.getInvariants()).isNull();
     }
 }

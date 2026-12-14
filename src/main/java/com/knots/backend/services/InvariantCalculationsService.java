@@ -119,6 +119,8 @@ public class InvariantCalculationsService {
         return fnList.stream().filter(fn -> fn.getPlacement() == Placement.over).mapToLong(fn -> fn.getSign().value()).sum();
     }
 
+
+
     public InvariantsDto getAllInvariants(List<FullNotation> fnList) {
         Long writhe = calculateWrithe(fnList);
         if (fnList.isEmpty()) {

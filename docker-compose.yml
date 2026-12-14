@@ -3,6 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # CORS_ORIGINS comes from KnotResearchFull/.env, the one local/production switch.
+    env_file:
+      - path: ../.env
+        required: false
     environment:
       SAGE_MATH_URL: http://sage-math:8000
     ports:
@@ -18,6 +22,8 @@ services:
       - "8000:8000"
     volumes:
       - ./sage-math-service/app:/app/app
+    # Reload on code changes while working locally (the image itself runs without --reload).
+    entrypoint: ["sage", "-python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     healthcheck:
       test: ["CMD", "sage", "-python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
@@ -25,31 +31,28 @@ services:
       retries: 12
       start_period: 30s
 
-  # KnotResearch AI (../AI_Service): turns written questions into experiments (POST /plan).
-  # It only reads from the backend (the knot list); it never starts experiments.
+  # KnotResearch AI (../AI_Service): turns written questions into experiments (POST /plan) and
+  # serves the research API. The research tables live in Postgres (RESEARCH_DATABASE_URL in AI_Service/.env).
   ai-service:
     build:
       context: ../AI_Service
-    # The model settings and API key (MODEL_*) come from AI_Service/.env at run time, so the key is never in the image.
+    # The model settings, API key (MODEL_*) and RESEARCH_DATABASE_URL come from AI_Service/.env at run time, never the image.
+    # BACKEND_URL and AI_CORS_ORIGINS come from KnotResearchFull/.env, the one local/production switch (it wins).
     env_file:
       - path: ../AI_Service/.env
         required: false
-    environment:
-      # The backend container by default; dev.ps1 points it at the backend running on this machine.
-      BACKEND_URL: ${AI_BACKEND_URL:-http://backend:8080}
-      RESEARCH_DB: /data/research.sqlite
+      - path: ../.env
+        required: false
     ports:
       # 8000 inside the container; 8001 on this machine, since SageMath already has 8000.
       - "${AI_SERVICE_PORT:-8001}:8000"
-    volumes:
-      - research-data:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 10s
-    # Shares the research database with research-worker (POST /research/questions etc.).
+    # Shares the research database (Postgres) with research-worker.
 
   # The autonomous research loop (../AI_Service/research). Runs every question posted to
   # ai-service's /research/questions until each line of inquiry is closed. It starts and runs
@@ -61,12 +64,6 @@ services:
     env_file:
       - path: ../AI_Service/.env
         required: false
-    environment:
-      BACKEND_URL: ${AI_BACKEND_URL:-http://backend:8080}
-      RESEARCH_DB: /data/research.sqlite
-    volumes:
-      - research-data:/data
+      - path: ../.env
+        required: false
     restart: unless-stopped
-
-volumes:
-  research-data:

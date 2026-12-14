@@ -13,6 +13,23 @@ This file lists every change made to finish `runExperimentWithGoal` and add subs
 
 ---
 
+## Invariants in their own columns (2026-12-13)
+- `experiment_states` now stores each invariant in its own column: `alexander_polynomial`, `determinant`, `writhe`. The JSON `invariants` column is no longer written or read, and `InvariantsConverter` is gone.
+- The API is unchanged: `/experiment_states` and the goal endpoint still send `"invariants": {...}`, built from the three columns.
+- Adding an invariant type now needs a column in `ExperimentStates` and a line in its `getInvariants` / `setInvariants`.
+- Run this on Supabase before deploying. It copies the JSON into the columns for old experiments, which would otherwise read back with no invariants, and then drops the JSON column:
+
+```sql
+BEGIN;
+UPDATE experiment_states
+   SET alexander_polynomial = invariants::json->>'Alexander_Polynomial',
+       determinant          = (invariants::json->>'Determinant')::bigint,
+       writhe               = (invariants::json->>'Writhe')::bigint
+ WHERE invariants IS NOT NULL;
+ALTER TABLE experiment_states DROP COLUMN invariants;
+COMMIT;
+```
+
 ## How it works now
 
 A state is identified by `(experimentId, ogKnotId, stateNum, subStateNum)`:
