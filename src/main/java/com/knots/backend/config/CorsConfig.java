@@ -11,7 +11,7 @@ public class CorsConfig {
 
     // cors.allowed-origins in application.properties: the Netlify site, or CORS_ORIGINS (KnotResearchFull/.env locally).
     @Bean
-    public WebMvcConfigurer corsConfigurer(@Value("${cors.allowed-origins}") String[] allowedOrigins) {
+    public WebMvcConfigurer corsConfigurer(@Value("${cors.allowed-origins:https://knotresearch.netlify.app}") String[] allowedOrigins) {
         return new WebMvcConfigurer() {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
